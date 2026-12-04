@@ -28,6 +28,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 
 APP_NAME = "一格清单"
+VERSION = "1.1.0"
 # 每日 AI 选题（可选）：数据源由用户自己配置，默认不联网、不读取任何个人路径。
 # 配置方式：在 %APPDATA%/DailyGrid/topics_config.json 写入：
 #   {"local_js": "你的本地 daily-topics.js 路径",
@@ -53,6 +54,7 @@ TOPICS_JS_URL = _topics_setting("js_url", "")
 CARD_W, CARD_H, MINI_H = 390, 326, 40
 PAD = 10
 WIN_W, WIN_H, WIN_MIN_H = CARD_W + PAD * 2, CARD_H + PAD * 2, MINI_H + PAD * 2
+SQUARE_SIZE = 46
 
 DATA_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / "DailyGrid"
 DATA_FILE = DATA_DIR / "data.json"
@@ -493,6 +495,10 @@ ICON_TIMER = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
 <g fill="none" stroke="{c}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
 <circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></g></svg>'''
 
+ICON_NOTE = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<g fill="none" stroke="{c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4"/><path d="M8 11h8M8 15h8M8 18h5"/></g></svg>'''
+
 
 def make_check_png():
     """生成白色对勾图片，供 QSS 勾选框使用。"""
@@ -801,7 +807,7 @@ class SettingsDialog(QWidget):
         super().__init__(parent)
         self.setWindowFlags(Qt.Window | Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setFixedSize(330, 292)
+        self.setFixedSize(330, 312)
         self.settings = settings
         self.on_save = on_save
         self.on_theme = on_theme
@@ -825,6 +831,9 @@ class SettingsDialog(QWidget):
         title = QLabel("提醒与启动")
         title.setStyleSheet(f"font-size:15px;font-weight:700;color:{INK};")
         lay.addWidget(title)
+        ver = QLabel(f"一格清单 v{VERSION}")
+        ver.setStyleSheet(f"font-size:10px;color:{MUTED};margin-top:-8px;")
+        lay.addWidget(ver)
 
         row1 = QHBoxLayout()
         lb = QLabel("每日检查时间")
@@ -963,6 +972,9 @@ class DailyGridWidget(QWidget):
         apply_theme_vars(self.data.get("theme") or "松绿")
         self.check_img = make_check_png()
         self.collapsed = False
+        self.square_mode = False
+        self._square_prev_collapsed = False
+        self._square_prev_size = QSize(WIN_W, WIN_H)
         self.current_view = "todo"
         self._new_goal_pending = False   # ＋ 新建目标：下拉末尾占位项等待改名回车
         self._new_goal_edited = False
@@ -1060,7 +1072,10 @@ class DailyGridWidget(QWidget):
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(0)
 
-        cl.addWidget(self.build_title())
+        self.title_bar = self.build_title()
+        cl.addWidget(self.title_bar)
+        self.square_widget = self.build_square_widget()
+        cl.addWidget(self.square_widget)
         self.tabs_widget = self.build_tabs()
         cl.addWidget(self.tabs_widget)
 
@@ -1080,9 +1095,16 @@ class DailyGridWidget(QWidget):
         h.setContentsMargins(12, 0, 9, 0)
         h.setSpacing(7)
 
-        logo = QLabel()
-        logo.setPixmap(make_logo("#ffffff", 16))
-        h.addWidget(logo)
+        self.logo_btn = QPushButton()
+        self.logo_btn.setIcon(QIcon(make_logo("#ffffff", 16)))
+        self.logo_btn.setIconSize(QSize(16, 16))
+        self.logo_btn.setFixedSize(24, 24)
+        self.logo_btn.setToolTip("缩成小方块（再点方块还原）")
+        self.logo_btn.setStyleSheet(
+            "QPushButton{background:transparent;border:none;border-radius:8px;}"
+            "QPushButton:hover{background:rgba(255,255,255,.18);}")
+        self.logo_btn.clicked.connect(self.toggle_square)
+        h.addWidget(self.logo_btn)
 
         self.title_edit = TitleName(self.app_name, self)
         h.addWidget(self.title_edit)
@@ -1124,6 +1146,31 @@ class DailyGridWidget(QWidget):
         close.clicked.connect(self.hide_to_tray)
         h.addWidget(close)
         return bar
+
+    def build_square_widget(self):
+        """只显示一个四格按钮的小窗形态，点击还原为完整窗口。"""
+        w = QWidget()
+        w.setObjectName("squareHost")
+        w.setStyleSheet(f"""
+            QWidget#squareHost{{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,
+            stop:0 {DEEP}, stop:1 {GREEN});border-radius:12px;}}
+        """)
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setAlignment(Qt.AlignCenter)
+        btn = QPushButton()
+        btn.setIcon(QIcon(make_logo("#ffffff", 22)))
+        btn.setIconSize(QSize(22, 22))
+        btn.setFixedSize(38, 38)
+        btn.setToolTip("还原窗口")
+        btn.setStyleSheet(
+            "QPushButton{background:transparent;border:none;border-radius:10px;}"
+            "QPushButton:hover{background:rgba(255,255,255,.18);}")
+        btn.clicked.connect(self.toggle_square)
+        h.addWidget(btn)
+        self.square_restore_btn = btn
+        w.hide()
+        return w
 
     def build_tabs(self):
         w = QWidget()
@@ -1599,6 +1646,36 @@ class DailyGridWidget(QWidget):
                                   f"border-radius:5px;padding:2px 5px;")
                 h.addWidget(tag)
 
+        # 备注按钮：点开在待办下方内联编辑，不弹窗、不打断拖拽
+        note_text = str(node.get("note") or "")
+        note_btn = QPushButton()
+        note_btn.setIcon(svg_icon(ICON_NOTE.format(c=GREEN if note_text else "#8fa396"), 13))
+        note_btn.setIconSize(QSize(13, 13))
+        note_btn.setFixedSize(18, 18)
+        note_btn.setToolTip(("备注：" + note_text) if note_text else "添加备注")
+        note_btn.setStyleSheet(
+            "QPushButton{background:transparent;border:none;border-radius:5px;}"
+            f"QPushButton:hover{{background:{HOVER};}}")
+        note_edit = QLineEdit(note_text)
+        note_edit.setPlaceholderText("备注…（回车保存）")
+        note_edit.setStyleSheet(f"""
+            QLineEdit{{background:{PAGE};border:1px solid {LINE};border-radius:7px;
+            padding:4px 8px;font-size:10.5px;color:{INK};margin-left:32px;}}
+        """)
+        note_edit.hide()
+
+        def toggle_note(checked=False, ed=note_edit):
+            ed.setVisible(not ed.isVisible())
+            if ed.isVisible():
+                ed.setFocus()
+                ed.selectAll()
+
+        note_btn.clicked.connect(toggle_note)
+        note_edit.editingFinished.connect(
+            lambda gi=gi, p=list(path), b=note_btn, ed=note_edit:
+                self.save_node_note(gi, p, ed.text(), b))
+        h.addWidget(note_btn)
+
         # 任意层级都可继续细分
         sub_btn = QPushButton()
         sub_btn.setIcon(svg_icon(ICON_SUB.format(c="#8fa396"), 13))
@@ -1623,6 +1700,7 @@ class DailyGridWidget(QWidget):
         )
         h.addWidget(dele)
         wl.addWidget(row)
+        wl.addWidget(note_edit)
 
         for ci, child in enumerate(kids):
             # 折叠时隐藏该父节点下全部直接子待办；父节点本身始终可见，点击箭头可展开。
@@ -2097,7 +2175,7 @@ class DailyGridWidget(QWidget):
         save_data(self.data)
         self.setWindowTitle(name)
         if getattr(self, "tray", None):
-            self.tray.setToolTip(name)
+            self.tray.setToolTip(f"{name} v{VERSION}")
 
     def set_theme(self, name):
         """切换皮肤：更新全局配色并重建界面，尺寸/展开状态保持不变。"""
@@ -2106,11 +2184,17 @@ class DailyGridWidget(QWidget):
         self.data["theme"] = name
         apply_theme_vars(name)
         save_data(self.data)
-        view, size, was_collapsed = self.current_view, self.size(), self.collapsed
+        view, size, was_collapsed, was_square = (
+            self.current_view, self.size(), self.collapsed, self.square_mode)
         self.build_ui()
-        self.collapsed = False
+        self.collapsed = was_collapsed
+        self.square_mode = False
         self.switch_view(view)
-        if was_collapsed:
+        if was_square:
+            self._square_prev_collapsed = was_collapsed
+            self._square_prev_size = size
+            self._apply_square_mode(True, force=True)
+        elif was_collapsed:
             self.tabs_widget.hide()
             self.stack.hide()
             self.resize(size.width(), WIN_MIN_H)
@@ -2190,6 +2274,17 @@ class DailyGridWidget(QWidget):
         node["folded"] = not bool(node.get("folded"))
         save_data(self.data)
         self.render_goals()
+
+    def save_node_note(self, gi, path, text, btn):
+        """保存任意层级待办的备注，更新按钮提示与颜色，不重建列表。"""
+        if not (0 <= gi < len(self.data["goals"])):
+            return
+        node = node_at(self.data["goals"][gi]["todos"], path)
+        note = text.strip()
+        node["note"] = note
+        save_data(self.data)
+        btn.setIcon(svg_icon(ICON_NOTE.format(c=GREEN if note else "#8fa396"), 13))
+        btn.setToolTip(("备注：" + note) if note else "添加备注")
 
     def apply_drop(self, src, kind, gi, target_path, edge):
         """把来源项移动到目标位置（仅限同级），edge=-1 插到前面，1 插到后面。"""
@@ -2291,7 +2386,56 @@ class DailyGridWidget(QWidget):
         geo = QApplication.primaryScreen().availableGeometry()
         self.move(geo.right() - self.width() - 18, geo.top() + 56)
 
+    def toggle_square(self):
+        """左上角四格按钮：在完整窗口和单按钮小方块之间切换。"""
+        self._apply_square_mode(not self.square_mode)
+
+    def _apply_square_mode(self, on, saved_size=None, force=False):
+        if not force and on == self.square_mode and saved_size is None:
+            return
+        root = self.layout()
+        if on:
+            if not self.square_mode:
+                self._square_prev_collapsed = self.collapsed
+                self._square_prev_size = self.size()
+            self.title_bar.hide()
+            self.tabs_widget.hide()
+            self.stack.hide()
+            self.square_widget.show()
+            root.setContentsMargins(0, 0, 0, 0)
+            self.card.setStyleSheet(
+                f"QFrame#card{{background:{PAGE};border-radius:12px;border:1px solid {LINE};}}")
+            self.setMinimumSize(SQUARE_SIZE, SQUARE_SIZE)
+            self.resize(SQUARE_SIZE, SQUARE_SIZE)
+            self.square_mode = True
+        else:
+            self.square_widget.hide()
+            self.title_bar.show()
+            root.setContentsMargins(PAD, PAD, PAD, PAD)
+            self.card.setStyleSheet(
+                f"QFrame#card{{background:{PAGE};border-radius:16px;border:1px solid {LINE};}}")
+            self.square_mode = False
+            prev = saved_size or self._square_prev_size
+            w, h = prev.width(), prev.height()
+            was_collapsed = self._square_prev_collapsed
+            self.collapsed = was_collapsed
+            if was_collapsed:
+                self.tabs_widget.hide()
+                self.stack.hide()
+                self.setMinimumSize(300, WIN_MIN_H)
+                self.resize(w, WIN_MIN_H)
+                self.collapse_btn.setIcon(svg_icon(ICON_DOWN.format(c="#ffffff"), 16))
+            else:
+                self.tabs_widget.show()
+                self.stack.show()
+                self.setMinimumSize(300, 180)
+                self.resize(w, max(180, h))
+                self.collapse_btn.setIcon(svg_icon(ICON_UP.format(c="#ffffff"), 16))
+                self.render_all()
+
     def toggle_collapse(self):
+        if self.square_mode:
+            return
         self.collapsed = not self.collapsed
         w = self.width()
         if self.collapsed:
@@ -2316,7 +2460,7 @@ class DailyGridWidget(QWidget):
 
     def build_tray(self):
         self.tray = QSystemTrayIcon(tray_icon(), self)
-        self.tray.setToolTip(self.app_name)
+        self.tray.setToolTip(f"{self.app_name} v{VERSION}")
         menu = QMenu()
         show = QAction("显示 / 隐藏", self)
         show.triggered.connect(self.toggle_visible)
@@ -2400,6 +2544,8 @@ class DailyGridWidget(QWidget):
     # ---------- 拖标题栏移动 / 拖四边改大小 ----------
     def edge_at(self, pos):
         """鼠标是否落在窗口边缘（含四角），留出足够命中宽度。"""
+        if self.square_mode:
+            return Qt.Edges()
         s = 4
         x, y = pos.x(), pos.y()
         edges = Qt.Edges()

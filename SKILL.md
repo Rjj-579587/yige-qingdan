@@ -9,7 +9,7 @@ keywords: [一格清单, 桌面待办, 桌面小组件, 待办计时, 每日AI�
 icon: icon.png
 license: MIT
 metadata:
-  version: 1.0.0
+  version: 1.1.0
   author: yikart
   homepage: https://github.com/Rjj-579587/yige-qingdan
 ---
@@ -30,7 +30,7 @@ metadata:
 ## 文件说明
 
 - `assets/daily_grid_widget.py` — 商品版源码（不含任何个人路径或分享码）
-- `assets/一格清单.exe` — 打包产物；**GitHub 仓库按 `.gitignore` 规则不收录 exe**，仅商品交付 ZIP 附带
+- `assets/一格清单.exe` — 打包产物；GitHub 仓库与商品交付 ZIP 均附带，可用 `build.py` 重新生成
 - `scripts/install.py` — 安装：复制 exe 到目标目录、创建桌面快捷方式、可选开机自启
 - `scripts/build.py` — 从源码重新打包 exe（需 PyInstaller）
 - `docs/使用说明.md` — 给最终用户的功能手册
@@ -38,15 +38,18 @@ metadata:
 
 ## 安装与启动
 
-从 GitHub 仓库安装时，包内**没有 exe**（仓库统一忽略 `*.exe`），先构建再安装：
+仓库和商品交付 ZIP 都附带已打包的 exe，直接安装即可：
 
 ```bash
-pip install PySide6-Essentials PyInstaller pillow
-python scripts/build.py          # 生成 assets/一格清单.exe
 python scripts/install.py --run  # 安装、建快捷方式并启动
 ```
 
-从商品交付 ZIP 安装时 exe 已附带，跳过构建步骤即可。
+要改代码后自行重新打包，再执行：
+
+```bash
+pip install PySide6-Essentials PyInstaller pillow
+python scripts/build.py          # 重新生成 assets/一格清单.exe
+```
 
 优先使用脚本，参数以用户实际环境为准（默认安装到 `%LOCALAPPDATA%\一格清单`）：
 
@@ -70,9 +73,10 @@ $lnk.Save()
 
 ## 功能速查
 
-- **标题**：双击标题栏改名，回车保存，同步到窗口标题与托盘。
+- **标题**：双击标题栏改名，回车保存，同步到窗口标题与托盘；点标题栏最左侧四格图标缩成 46×46 小方块，再点方块还原（收起横条状态会保留）。
 - **目标**：点底部左侧「＋」按钮，目标下拉列表末尾出现可编辑的「新目标」，输入新名字回车即创建（无弹窗、不锁主窗口）；下拉带滚动条可切目标；双击卡片改名；卡片右上角箭头一键收起/展开该目标全部待办（状态持久化，收起时新增待办会自动展开）；垃圾桶删除该目标。
 - **待办**：底部输入回车添加；每条待办可无限层级细分，同级可上下拖拽排序。
+- **备注**：每条待办行有备注按钮，点开在下方内联输入，回车/失焦保存；有备注时按钮变绿并悬停显示全文，任意层级都支持。
 - **勾选**：点左侧圆形按钮；有子待办的父项由子项完成情况决定，不直接勾选。
 - **节点折叠**：父项右侧小箭头可一键收起/展开其下全部小待办（未完成也会收起），父项本身始终可见，状态自动保存。
 - **计时**：勾选框右侧时钟按钮，左键开始/暂停正计时，右键设置倒计时（1–240 分钟），到点响铃+托盘+弹窗提醒。
@@ -124,3 +128,4 @@ python scripts/build.py            # 输出 dist/一格清单.exe
 3. 修改用户数据文件（`data.json`）前先备份，改完恢复或明确告知；不要清理用户原有目标与待办。
 4. 打包或覆盖 exe 前先确认旧进程已退出，避免文件占用。
 5. 涉及个人目录的写入需用户确认目标位置；不要擅自删除桌面或文档里的文件。
+6. 每次功能迭代都递增版本号（源码 `VERSION`、本文件 `metadata.version`、README、说明文档、商品 ZIP 命名与仓库提交同步更新）。
